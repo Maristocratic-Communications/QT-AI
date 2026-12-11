@@ -35,7 +35,8 @@ Step 6. Run the bot using start.sh or start.bat
     "age": "", // The age of the Qup (in years).
     "errorMessage": "{bot_name} has encountered an error. please say that again", // Message to raise on generation errors
     "stmSize": 50, // amount of messages the Qup's STM can hold
-    "timezone": false, // if true, it tells the Qup the current time in X timezone. Example: "America/New_York"
+    "timezone": false, // if set to a timezone string, it tells the Qup the current time in X timezone.
+                       // Timezone example: "America/New_York"
     "noNSFW": true, // enables/disables the NSFW filter
     "summarizeChance": 0.02, // the chance (0.0 to 1.0), on each message, for the Qup to generate a LTM memory
     "freewillToggle": false, // enables/disables the Qup's Freewill. Servers can override this.
@@ -54,7 +55,7 @@ Step 6. Run the bot using start.sh or start.bat
     "emojis": {}, // Bot's "emojis", which are strings replaced by other strings in the frontend. Can help finicky models to get discord emojis right or not fail om emoticons
                   // format: {"<source>": "<:output:emoji-id>"}
     "ollama": false, // if True, disables the Ollama-to-standard model name translation
-    "image_support": null, // If True, assumes model supports vision. If False, assumes it does not. If null, it probes the llama-server API to see if it is supported. This is not parented to be supported on other OpenAI-compat APIs!
+    "image_support": null, // If True, assumes model supports vision. If False, assumes it does not. If null, it probes the llama-server API to see if it is supported. This is not guaranteed to be supported on other OpenAI-compat APIs!
     "strict_memory": false, // If True, it prevents STM entries from user messages to be written before a bot's response is. Also prevents bot messages from being read as a side effect.
     "read_bot_messages": true // If False, bot messages are ignored and not added to the STM
 }
