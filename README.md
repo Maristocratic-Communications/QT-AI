@@ -18,6 +18,7 @@ Step 5. Edit config.json to configure your custom AI bot.
 Step 6. Run the bot using start.sh or start.bat
 
 ## Config Guide
+(This is for demonstration and is not valid JSON)
 ```js
 {
     "botName": "QT-AI Qup", // name of the QT-AI bot
@@ -30,30 +31,30 @@ Step 6. Run the bot using start.sh or start.bat
     "dislikes": "", // things the Qup does not like
     "appearance": "", // how the Qup should look
     "responseSetup": "", // How the Qup should respond
-    "sampleConvo": "", // A sample conversion for the Qup to follow along with
+    "sampleConvo": "", // A sample conversation for the Qup to follow along with
     "age": "", // The age of the Qup (in years).
     "errorMessage": "{bot_name} has encountered an error. please say that again", // Message to raise on generation errors
     "stmSize": 50, // amount of messages the Qup's STM can hold
-    "timezone": false, // if true, it tells the Qup the current time in X timezone
+    "timezone": false, // if true, it tells the Qup the current time in X timezone. Example: "America/New_York"
     "noNSFW": true, // enables/disables the NSFW filter
     "summarizeChance": 0.02, // the chance (0.0 to 1.0), on each message, for the Qup to generate a LTM memory
     "freewillToggle": false, // enables/disables the Qup's Freewill. Servers can override this.
     "freewillReactChance": 0.05, // chance for the Qup to add a reaction for Freewill
-    "freewillRespondChance": 0.03, // chance for the Qup to respond for Freewill. This takes presidency over Reactions
+    "freewillRespondChance": 0.03, // chance for the Qup to respond for Freewill. This takes precedence over Reactions
     "freewillKeywords": {}, // A list of keywords the bot adds to the chances when present. additive.
                             // Each entry is a list that's keyed with a keyword, and contains a list with 2 floats.
                             // first is the response chance modifier, and the second is the reaction chance modifier.
     "replyChainLimit": 5, // amount of replies in a chain the bot will reference
     "temperature": 0.7, // AI Generation temperature. Lower is more deterministic, higher is more creative and random
-    "repeatPenalty": 1.2, // AI Generation repeat penalty. >1 rewards the bot for reusing tokens, <1 punishes it for doing so. 
+    "repeatPenalty": 1.2, // AI Generation repeat penalty. <1 rewards the bot for reusing tokens, >1 punishes it for doing so.
     "wackmsg": "Short term memory cleared.", // Message to use when /wack is ran (the STM is cleared)
     "sleepmsg": "Long term memory saved.", // Message to send when /sleep is ran (an entry is added to the LTM)
     "top_k": 50, // AI Generation top_k
-    "top_p": 0.9, // AI Generation top_k
+    "top_p": 0.9, // AI Generation top_p
     "emojis": {}, // Bot's "emojis", which are strings replaced by other strings in the frontend. Can help finicky models to get discord emojis right or not fail om emoticons
                   // format: {"<source>": "<:output:emoji-id>"}
     "ollama": false, // if True, disables the Ollama-to-standard model name translation
-    "image_support": null, // If True, assumes model supports vision. If False, assumes it does not. If null, it probes the llama-server API to see if it is supported.
+    "image_support": null, // If True, assumes model supports vision. If False, assumes it does not. If null, it probes the llama-server API to see if it is supported. This is not parented to be supported on other OpenAI-compat APIs!
     "strict_memory": false, // If True, it prevents STM entries from user messages to be written before a bot's response is. Also prevents bot messages from being read as a side effect.
     "read_bot_messages": true // If False, bot messages are ignored and not added to the STM
 }
