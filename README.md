@@ -13,7 +13,7 @@ Step 3. `pydub` requires ffmpeg. Make sure ffmpeg is installed and operable.
 
 Step 4. create a .env file containing `BOT_TOKEN=[Insert Token here, without brackets]`
 
-Step 5. Edit config.json to configure your custom AI bot. If OpenAI is changed to use another port, this step is not Optional.
+Step 5. Edit config.json to configure your custom AI bot.
 
 Step 6. Run the bot using start.sh or start.bat
 
