@@ -52,10 +52,10 @@ Step 6. Run the bot using start.sh or start.bat
     "sleepmsg": "Long term memory saved.", // Message to send when /sleep is ran (an entry is added to the LTM)
     "top_k": 50, // AI Generation top_k
     "top_p": 0.9, // AI Generation top_p
-    "emojis": {}, // Bot's "emojis", which are strings replaced by other strings in the frontend. Can help finicky models to get discord emojis right or not fail om emoticons
+    "emojis": {}, // Bot's "emojis", which are strings replaced by other strings in the frontend. Can help finicky models to get discord emojis right or not fail on emoticons
                   // format: {"<source>": "<:output:emoji-id>"}
     "ollama": false, // if True, disables the Ollama-to-standard model name translation
-    "image_support": null, // If True, assumes model supports vision. If False, assumes it does not. If null, it probes the llama-server API to see if it is supported. This is not guaranteed to be supported on other OpenAI-compat APIs!
+    "image_support": null, // If True, assumes model supports vision. If False, assumes it does not. If null, it probes the llama-server API to see if it is supported. This is not guaranteed to be supported on other OpenAI-compatible APIs!
     "strict_memory": false, // If True, it prevents STM entries from user messages to be written before a bot's response is. Also prevents bot messages from being read as a side effect.
     "read_bot_messages": true // If False, bot messages are ignored and not added to the STM
 }
