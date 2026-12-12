@@ -60,3 +60,6 @@ Step 6. Run the bot using start.sh or start.bat
     "read_bot_messages": true // If False, bot messages are ignored and not added to the STM
 }
 ```
+
+## Licensing
+QT-AI v1.0 to v1.4 are provided under the MCNCSL 1.1 ONLY. QT-AI v1.5 and onward are provided under either the MCNCSL 1.1 or the AGPL 3.0, at the user's discretion.
