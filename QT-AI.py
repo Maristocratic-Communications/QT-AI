@@ -449,10 +449,10 @@ async def on_raw_reaction_add(payload):
         return
 
     aysmsquared = None
-    if ctx.guild:
-        aysmsquared = ctx.guild.id
+    if message.guild:
+        aysmsquared = message.guild.id
     else:
-        aysmsquared = ctx.channel.id
+        aysmsquared = message.channel.id
 
     db = load_db(aysmsquared)
 
