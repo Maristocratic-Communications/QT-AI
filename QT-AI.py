@@ -391,7 +391,7 @@ async def get_bot_response(ltmcard, stmcard, reply_block = None, channel = None)
 
     # Random LTM summarization
     if random.random() < summarizeChance:
-        await sleepe(await bot.get_context(message))
+        await sleepe(aysmsquared, channel.id)
 
     instruct = db.get("instruct", {}).get(str(channel.id), None)
     if isinstance(channel, discord.TextChannel):
@@ -728,35 +728,15 @@ async def wack(ctx):
 
 @bot.hybrid_command(help="generates long term memory for your qup")
 async def sleep(ctx):
+    await ctx.defer()
+
     aysmsquared = None
     if ctx.guild:
         aysmsquared = ctx.guild.id
     else:
         aysmsquared = ctx.channel.id
 
-    db = load_db(aysmsquared)
-
-    db.setdefault("stm", {})
-    db["stm"].setdefault(str(ctx.channel.id), [])
-    stmcard = db["stm"][str(ctx.channel.id)]
-
-    try:
-        await ctx.send("...")
-    except Exception:
-        await ctx.channel.send("...")
-
-    prompt = (
-        f"Here's some information. {knowledge}. Don't summerize things from here, it's only here for clarification."
-        f"Summarize the following conversation into a brief long-term memory suitable for character memory, "
-        f"keeping it under 2000 characters. do NOT say things like \"Here's a summary of the conversation\", just give the plain summary, with no extra fluff"
-    )
-    if stmcard:
-        summary = await query_openai(prompt, stmcard)
-        summary = summary[:1999]
-
-        db.setdefault("ltm", [])
-        db["ltm"].append(summary)
-        save_db(aysmsquared, db)
+    await sleepe(aysmsquared, ctx.channel.id)
 
     try:
         await ctx.send(sleepmsg)
@@ -765,29 +745,31 @@ async def sleep(ctx):
     return
 
 # messageless version for summerization
-async def sleepe(ctx):
-    aysmsquared = None
-    if ctx.guild:
-        aysmsquared = ctx.guild.id
-    else:
-        aysmsquared = ctx.channel.id
-
+async def sleepe(aysmsquared, channel_id):
     db = load_db(aysmsquared)
 
     db.setdefault("stm", {})
-    db["stm"].setdefault(str(ctx.channel.id), [])
-    stmcard = db["stm"][str(ctx.channel.id)]
+    db["stm"].setdefault(str(channel_id), [])
+    stmcard = db["stm"][str(channel_id)]
 
     prompt = (
         f"Here's some information. {knowledge} Don't summerize things from here, it's only here for clarification."
         f"Summarize the following conversation into a brief long-term memory suitable for character memory, "
-        f"keeping it under 2000 characters. do NOT say things like \"Here's a summary of the conversation\", just give the plain summary, with no extra fluff"
+        f"try to make it short, keep it under 500 characters. do NOT say things like \"Here's a summary of the conversation\", just give the plain summary, with no extra fluff"
     )
+
+    conversation = "\n".join(
+        f"[{botName}] {msg['content']}" if msg["role"] == "assistant"
+        else msg["content"]
+        for msg in stmcard
+        if msg["role"] in ("assistant", "user")
+    )
+
     if not stmcard:
         return
 
-    summary = await query_openai(prompt, stmcard)
-    summary = summary[:1999]
+    summary = await query_openai(prompt+conversation)
+    summary = summary[:2000]
 
     db.setdefault("ltm", [])
     db["ltm"].append(summary)
