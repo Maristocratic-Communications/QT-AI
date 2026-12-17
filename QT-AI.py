@@ -406,8 +406,10 @@ async def get_bot_response(ltmcard, stmcard, reply_block = None, channel = None)
         response = errorMessage
 
     # normalize ts that pmo icl
-    normalized = re.sub(r"[\u200B\u00A0]", " ", response)
-    trimmed_response = normalized.replace(f"[{botName}]", "").strip()
+    trimmed_response = re.sub(r"[\u200B\u00A0]", " ", response)
+
+    if trimmed_response.startswith("["):
+        trimmed_response = trimmed_response.split("]", 1)[1].strip()
 
     for sub in subs:
         trimmed_response = trimmed_response.replace(sub, subs[sub])
