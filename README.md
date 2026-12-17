@@ -1,4 +1,4 @@
-# QT-AI
+# QuteTea AI
 Self-Hostable AI Chatbot for Discord
 
 ## Setup Instructions
@@ -21,11 +21,11 @@ Step 6. Run the bot using start.sh or start.bat
 (This is for demonstration and is not valid JSON)
 ```js
 {
-    "botName": "QT-AI Qup", // name of the QT-AI bot
+    "botName": "QuteTea AI Qup", // name of the QuteTea AI bot
     "modelURL": "http://127.0.0.1:9931/v1/chat/completions", // API for model inference
     "Model": "llama3.2:latest", // AI Model. Ollama syntax is used here. The name is translated to llama-server automatically unless ollama is flagged true.
     "status": "use {botPrefix}help", // The bot's discord status
-    "mainPrompt": "You are a Template bot for QT-AI with a default config. Your name is set to {bot_name}.", // Main Qup prompt. this is where you describe the character and stuff
+    "mainPrompt": "You are a Template bot for QuteTea AI with a default config. Your name is set to {bot_name}.", // Main Qup prompt. this is where you describe the character and stuff
     "knowledge": [], // general knowledge. you can put misc facts into this field
     "likes": "", // things the Qup likes
     "dislikes": "", // things the Qup does not like
@@ -50,14 +50,18 @@ Step 6. Run the bot using start.sh or start.bat
     "repeatPenalty": 1.2, // AI Generation repeat penalty. <1 rewards the bot for reusing tokens, >1 punishes it for doing so.
     "wackmsg": "Short term memory cleared.", // Message to use when /wack is ran (the STM is cleared)
     "sleepmsg": "Long term memory saved.", // Message to send when /sleep is ran (an entry is added to the LTM)
+    "toolongmsg": "This conversation has gotten too long. Please start a new one.". // Message to send when the context menu is full
     "top_k": 50, // AI Generation top_k
     "top_p": 0.9, // AI Generation top_p
     "emojis": {}, // Bot's "emojis", which are strings replaced by other strings in the frontend. Can help finicky models to get discord emojis right or not fail on emoticons
                   // format: {"<source>": "<:output:emoji-id>"}
+    "subs": {}, // These are the same as emojis but also edit the STM entry in the backend
     "ollama": false, // if True, disables the Ollama-to-standard model name translation
     "image_support": null, // If True, assumes model supports vision. If False, assumes it does not. If null, it probes the llama-server API to see if it is supported. This is not guaranteed to be supported on other OpenAI-compatible APIs!
     "strict_memory": false, // If True, it prevents STM entries from user messages to be written before a bot's response is. Also prevents bot messages from being read as a side effect.
-    "read_bot_messages": true // If False, bot messages are ignored and not added to the STM
+    "read_bot_messages": true, // If False, bot messages are ignored and not added to the STM
+    "wackPermCheck": true, // If True, it executes a permission check on the user invoking /wack. If false, it does not
+    "reasoning_effort": "none" // Set's the LLM's reasoning effort. recommended values for QuteTea AI are "none" and "low".
 }
 ```
 
