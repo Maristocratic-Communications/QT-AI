@@ -10,9 +10,10 @@ from pydub import AudioSegment
 from types import SimpleNamespace
 from PIL import Image, UnidentifiedImageError
 from urllib.parse import urlsplit
+from base64 import b64decode
 
 # Load dotEnv and Keys
-load_dotenv(Path(".") / ".env", override=True) # Supprot for QT-AI Qettle
+load_dotenv(Path(".") / ".env", override=True) # Supprot for QuteTea Qettle
 with open("config.json", "r") as f:
     config = json.load(f)
 
@@ -23,9 +24,11 @@ def mentionfromtoken(BOT_TOKEN):
 
 # Load Config Keys
 BOT_TOKEN = os.getenv("BOT_TOKEN")
+API_KEY = os.getenv("API_KEY")
+startup_time = None
 
 def load_config(config, BOT_TOKEN):
-    botName = config.get("botName", "QT-AI Qup")
+    botName = config.get("botName", "QuteTea AI Qup")
     botPrefix = config.get("botPrefix", mentionfromtoken(BOT_TOKEN))
     if config.get("ownerIds"):
         own = config.get("ownerIds")[0]
@@ -45,12 +48,12 @@ def load_config(config, BOT_TOKEN):
         "botName": botName,
         "botPrefix": botPrefix,
         "status": config.get("status", f"use {botPrefix}help"),
-        "mainPrompt": config.get("mainPrompt", "You are a Template bot for QT-AI with a default config. Your name is set to {bot_name}.").replace("{bot_name}", botName),
+        "mainPrompt": config.get("mainPrompt", "You are a Template bot for QuteTea with a default config. Your name is set to {bot_name}.").replace("{bot_name}", botName),
         "knowledge": "\n".join(fact.replace("{bot_name}", botName) for fact in config.get("knowledge", [])),
         "likes": config.get("likes", "").replace("{bot_name}", botName),
         "dislikes": config.get("dislikes", "").replace("{bot_name}", botName),
         "appearance": config.get("appearance", "").replace("{bot_name}", botName),
-        "responseSetup": config.get("responseSetup", "").replace("{bot_name}", botName),
+        "responseSetup": config.get("responseSetup", "Keep your responses natural and human-like. Avoid technical jargon about memory or processing, don't say things like 'I have you in my knowledge database' or 'I stored information about you.' Instead, talk as if you're a real person chatting casually.").replace("{bot_name}", botName),
         "sampleConvo": config.get("sampleConvo", "").replace("{bot_name}", botName),
         "age": config.get("age", ""),
         "errorMessage": config.get("errorMessage", "{bot_name} has encountered an error. please say that again").replace("{bot_name}", botName),
@@ -67,13 +70,17 @@ def load_config(config, BOT_TOKEN):
         "repeatPenalty": config.get("repeatPenalty", 1.2),
         "wackmsg": config.get("wackmsg", "Short term memory cleared."),
         "sleepmsg": config.get("sleepmsg", "Long term memory saved."),
+        "toolongmsg": config.get("toolongmsg", "This conversation has gotten too long. Please start a new one."),
         "top_k": config.get("top_k", 50),
         "top_p": config.get("top_p", 0.9),
         "emojis": config.get("emojis", {}),
+        "subs": config.get("subs", {}),
         "ollama": config.get("ollama", False),
         "image_support": config.get("image_support"),
         "strict_memory": config.get("strict_memory", False),
-        "read_bot_messages": config.get("read_bot_messages", True)
+        "read_bot_messages": config.get("read_bot_messages", True),
+        "wackPermCheck": config.get("wackPermCheck", True),
+        "reasoning_effort": config.get("reasoning_effort", "none"),
     }
 
     image_support = config.get("image_support")
@@ -118,6 +125,8 @@ bot = commands.Bot(command_prefix=botPrefix, intents=intents)
 tree = bot.tree
 valve = False
 
+typing_locks = {}
+
 # ensure the folders exist
 os.makedirs("data", exist_ok=True)
 
@@ -125,11 +134,13 @@ os.makedirs("data", exist_ok=True)
 @bot.event
 async def on_ready():
     global valve
+    global startup_time
     if not valve:
         await bot.tree.sync()
         valve = True
+        startup_time = datetime.now().timestamp()
 
-    print(f'{botName} QT-AI is ready (on {bot.user})')
+    print(f'{botName} Qup is ready (on {bot.user})')
     await bot.change_presence(activity=discord.CustomActivity(name=status))
 
 @bot.event
@@ -175,13 +186,15 @@ async def on_message(message):
     if not "freewill" in db:
         if message.author.bot:
             return
-        db.setdefault("freewill", {"Enabled": freewillToggle, "msgFreq": freewillRespondChance, "reactFreq": freewillReactChance, "blocked_channels": []})
+        db.setdefault("freewill", {"Enabled": freewillToggle, "msgFreq": freewillRespondChance, "reactFreq": freewillReactChance, "blocked_channels": [], "allowed_channels": []})
         discardFreewill = True
     freewillOn = db["freewill"]["Enabled"]
 
     if not should_respond and freewillOn:
         freewillsettings = db["freewill"]
-        if str(message.channel.id) in db["freewill"]["blocked_channels"]:
+        if message.channel.id in db["freewill"]["blocked_channels"]:
+            return
+        if db["freewill"]["allowed_channels"] and not message.channel.id in db["freewill"]["allowed_channels"]:
             return
 
         currentMsgChance = db["freewill"].get("msgFreq", freewillRespondChance)
@@ -205,41 +218,27 @@ async def on_message(message):
             if not messagedata:
                 messagedata = await unyap(message) # attempts to transcribe a voice message
 
-            stmcard.append({"role": "user", "content": f'[{message.author.global_name or message.author.name}] {messagedata}'})
+            stmcard.append({"role": "user", "content": f'[{db.get("names", {}).get(str(message.author.id), None) or message.author.global_name or message.author.name}] {messagedata}'})
 
-            # ltm because yes
-            ltm = ""
-            for msg in ltmcard:
-                ltm = ltm + f"{msg}\n"
+            if not message.channel.id in typing_locks:
+                typing_locks[message.channel.id] = asyncio.Lock()
 
-            query = await makeprompt(ltm)
+            async with typing_locks[message.channel.id]:
+                async with message.channel.typing():
+                    typing_locks[message.channel.id] = True
+                    mem_resp, disc_resp = await get_bot_response(ltmcard, stmcard, None, message.channel)
 
-            async with message.channel.typing():
-                response = await query_openai(query, stmcard)
-
-                # normalize ts that pmo icl
-                if not response.strip():
-                    response = errorMessage
-
-                normalized = re.sub(r"[\u200B\u00A0]", " ", response)
-                normalized = normalized.replace("꞉", ":")
-                trimmed_response = normalized.replace(f"{botName}:", "").strip()
-                cut_response = trimmed_response
-                msg = SimpleNamespace(id=None)
-
-                for emoj in emojis:
-                    cut_response = cut_response.replace(emoj, emojis[emoj])
-
-                try:
-                    msg = await message.reply(cut_response[:2000], allowed_mentions=discord.AllowedMentions.none())
-                except Exception:
                     try:
-                        msg = await message.channel.send(cut_response[:2000], allowed_mentions=discord.AllowedMentions.none())
+                        msg = await message.reply(disc_resp, allowed_mentions=discord.AllowedMentions.none())
                     except Exception:
-                        print(f"failed to send freewill message in #{message.channel.name} ({message.channel.id})")
-                stmcard.append({"role": "assistant", "content": trimmed_response, "_discord_message_id": msg.id})
-                save_db(aysmsquared, db)
-                return
+                        try:
+                            msg = await message.channel.send(disc_resp, allowed_mentions=discord.AllowedMentions.none())
+                        except Exception:
+                            msg = SimpleNamespace(id=None)
+                            print(f"failed to send freewill message in #{message.channel.name} ({message.channel.id})")
+                    stmcard.append({"role": "assistant", "content": mem_resp, "_discord_message_id": msg.id})
+                    save_db(aysmsquared, db)
+                    return
 
         if random.random() < currentReactChance:
             if message.author.bot:
@@ -298,7 +297,7 @@ async def on_message(message):
                 if replied_to.author == bot.user:
                     reply_block = f"{botName}: {replied_to.content}\n" + reply_block
                 else:
-                    reply_block = f"{replied_to.author.global_name or replied_to.author.name}: {replied_to.content}\n" + reply_block
+                    reply_block = f"{db.get("names", {}).get(str(replied_to.author.id), None) or replied_to.author.global_name or replied_to.author.name}: {replied_to.content}\n" + reply_block
                 ref = replied_to.reference
                 depth += 1
 
@@ -306,7 +305,7 @@ async def on_message(message):
         if not messagedata:
             messagedata = await unyap(message) # attempts to transcribe a voice message
 
-        stmcard.append({"role": "user", "content": f'[{message.author.global_name or message.author.name}] {messagedata}'})
+        stmcard.append({"role": "user", "content": f'[{db.get("names", {}).get(str(message.author.id), None) or message.author.global_name or message.author.name}] {messagedata}'})
         # Image processing
         imgs = []
         for attachment in message.attachments:
@@ -350,51 +349,78 @@ async def on_message(message):
         return
 
     if should_respond:
-        async with message.channel.typing():
-            # Load LTM
-            ltm = ""
-            for msg in ltmcard:
-                ltm = ltm + f"{msg}\n"
+        if not message.channel.id in typing_locks:
+            typing_locks[message.channel.id] = asyncio.Lock()
 
-            # Random LTM summarization
-            if random.random() < summarizeChance:
-                await sleepe(await bot.get_context(message))
+        async with typing_locks[message.channel.id]:
+            async with message.channel.typing():
+                typing_locks[message.channel.id]
 
-            # Prompt
-            query = await makeprompt(ltm, reply_block)
+                mem_resp, disc_resp = await get_bot_response(ltmcard, stmcard, reply_block, message.channel)
 
-            # Model response
-            response = await query_openai(query, stmcard)
-            if not response.strip():
-                response = errorMessage
-
-            # normalize ts that pmo icl
-            normalized = re.sub(r"[\u200B\u00A0]", " ", response)
-            normalized = normalized.replace("꞉", ":")
-            trimmed_response = normalized.replace(f"{botName}:", "").strip()
-            cut_response = trimmed_response
-            msg = SimpleNamespace(id=None)
-
-            for emoj in emojis:
-                cut_response = cut_response.replace(emoj, emojis[emoj])
-
-            try:
-                msg = await message.reply(cut_response[:2000], allowed_mentions=discord.AllowedMentions.none())
-            except Exception:
                 try:
-                    msg = await message.channel.send(cut_response[:2000], allowed_mentions=discord.AllowedMentions.none())
+                    msg = await message.reply(disc_resp, allowed_mentions=discord.AllowedMentions.none())
                 except Exception:
-                    print(f"failed to send message in #{message.channel.name} ({message.channel.id})")
+                    try:
+                        msg = await message.channel.send(disc_resp, allowed_mentions=discord.AllowedMentions.none())
+                    except Exception:
+                        msg = SimpleNamespace(id=None)
+                        print(f"failed to send message in #{message.channel.name} ({message.channel.id})")
 
         db = load_db(aysmsquared) # reload db to reduce messages not existing because of race conditions
         stmcard = db["stm"][str(message.channel.id)]
         # Update STM
         if strict_memory:
             stmcard.append(usr_msg)
-        stmcard.append({"role": "assistant", "content": trimmed_response, "_discord_message_id": msg.id})
+        stmcard.append({"role": "assistant", "content": mem_resp, "_discord_message_id": msg.id})
         save_db(aysmsquared, db)
 
-async def makeprompt(ltm, reply_block = None):
+async def get_bot_response(ltmcard, stmcard, reply_block = None, channel = None):
+    # Load LTM
+    ltm = ""
+    for msg in ltmcard:
+        ltm = ltm + f"{msg}\n"
+
+    db = {}
+    if channel:
+        if channel.guild:
+            aysmsquared = channel.guild.id
+        else:
+            aysmsquared = channel.id
+        db = load_db(aysmsquared)
+
+    # Random LTM summarization
+    if random.random() < summarizeChance:
+        await sleepe(await bot.get_context(message))
+
+    instruct = db.get("instruct", {}).get(str(channel.id), None)
+    if isinstance(channel, discord.TextChannel):
+        channelname = channel.name
+
+    # Prompt
+    query = makeprompt(ltm, reply_block, instruct, channelname)
+
+    # Model response
+    response = await query_openai(query, stmcard)
+    if not response.strip():
+        response = errorMessage
+
+    # normalize ts that pmo icl
+    normalized = re.sub(r"[\u200B\u00A0]", " ", response)
+    trimmed_response = normalized.replace(f"[{botName}]", "").strip()
+
+    for sub in subs:
+        trimmed_response = trimmed_response.replace(sub, subs[sub])
+
+    cut_response = trimmed_response
+    msg = SimpleNamespace(id=None)
+
+    for emoj in emojis:
+        cut_response = cut_response.replace(emoj, emojis[emoj])
+
+    return trimmed_response, cut_response[:2000]
+
+def makeprompt(ltm, reply_block = None, instruct = None, channelname = None):
     if reply_block:
         replyblock2 = f"the user is replying to these messages: {reply_block}\n"
     else:
@@ -417,21 +443,26 @@ async def makeprompt(ltm, reply_block = None):
     if age:
         agnes = f"age: {age} years old"
 
+    instruct_block = ""
+    if instruct:
+        instruct_block = f"instructions for #{channelname or 'channel'}: {instruct}"
+
     query = (
-        f"You are {botName}."
-        f"{mainPrompt}\n"
-        f"Here's what you know so far:\n{knowledge}\n"
-        f"{agnes}"
-        f"likes: {likes}\n"
-        f"dislikes: {dislikes}\n"
-        f"appearance: {appearance}.\n"
-        f"long-term memory:\n{ltm}\n"
-        f"{time_line}\n"
-        f"{responseSetup}\n"
-        f"Keep your responses natural and human-like. Avoid technical jargon about memory or processing, don't say things like 'I have you in my knowledge database' or 'I stored information about you.' Instead, talk as if you're a real person chatting casually.\n"
-        f"Don't repeat yourself or rephrase previous messages.\n"
-        f"{sampleconvers}\n"
-        f"{replyblock2}"
+    f"Name: {botName}\n"
+    + f"{mainPrompt}\n"
+    + f"{instruct_block}\n"
+    + (f"knowledge: \n{knowledge}\n" if knowledge else "")
+    + f"{agnes}"
+    + (f"likes: {likes}\n" if likes else "")
+    + (f"dislikes: {dislikes}\n" if dislikes else "")
+    + (f"appearance: {appearance}.\n" if appearance else "")
+    + (f"long-term memory:\n{ltm}\n" if ltm else "")
+    + f"{time_line}\n"
+    + (f"{responseSetup}\n" if responseSetup else "")
+    + "Don't repeat yourself or rephrase previous messages.\n"
+    + "Messages are prefixed with the sender's username in square brackets.\n"
+    + (f"{sampleconvers}\n" if sampleconvers else "")
+    + f"{replyblock2}"
     )
     return query
 
@@ -470,28 +501,11 @@ async def on_raw_reaction_add(payload):
 
         db.setdefault("ltm", [])
         ltmcard = db["ltm"]
-        ltm = ""
-        for msg in ltmcard:
-            ltm = ltm + f"{msg}\n"
 
-        query = await makeprompt(ltm)
-
-        # Model response
-        response = await query_openai(query, stm[:orig_id])
-        if not response.strip():
-            response = errorMessage
-
-        # normalize ts that pmo icl
-        normalized = re.sub(r"[\u200B\u00A0]", " ", response)
-        normalized = normalized.replace("꞉", ":")
-        trimmed_response = normalized.replace(f"{botName}:", "").strip()
-        cut_response = trimmed_response
-
-        for emoj in emojis:
-            cut_response = cut_response.replace(emoj, emojis[emoj])
+        mem_resp, disc_resp = get_bot_response(ltmcard, stm[:orig_id], None, message.channel)
 
         try:
-            await message.edit(content=cut_response[:2000])
+            await message.edit(content=disc_resp)
         except Exception as e:
             print(f"failed to edit message in #{message.channel.name} ({message.channel.id})\n{e}")
 
@@ -503,8 +517,8 @@ async def on_raw_reaction_add(payload):
                 orig_id2 = i
         if not orig_id2 is None:
             # Update STM
-            stmcard[orig_id2] = {"role": "assistant", "content": trimmed_response, "_discord_message_id": message.id}
-            save_db(aysmsquared)
+            stmcard[orig_id2] = {"role": "assistant", "content": mem_resp, "_discord_message_id": message.id}
+            save_db(aysmsquared, db)
     else:
         print("edit message not found in stm.")
 
@@ -542,7 +556,7 @@ async def unyap(message: discord.Message): # this is an embedded version of the 
 @bot.hybrid_command(help="enables automatic responses in channel")
 async def activate(ctx):
     if ctx.guild and not ctx.author.guild_permissions.manage_channels and not ctx.author.guild_permissions.manage_guild:
-        return await ctx.send("You do not have permission to activate the bot (need manage channels or manage guild)", ephemeral=True)
+        return await ctx.send("You do not have permission to activate the Qup (need manage channels or manage guild)", ephemeral=True)
 
     aysmsquared = None
     if ctx.guild:
@@ -567,7 +581,7 @@ async def deactivate(ctx):
         return await ctx.send("I don't have permission to send or view messages in this channel.", ephemeral=True)
 
     if ctx.guild and not ctx.author.guild_permissions.manage_channels and not ctx.author.guild_permissions.manage_guild:
-        return await ctx.send("You do not have permission to deactivate the bot (need manage channels or manage guild)", ephemeral=True)
+        return await ctx.send("You do not have permission to deactivate the Qup (need manage channels or manage guild)", ephemeral=True)
 
     aysmsquared = None
     if ctx.guild:
@@ -577,6 +591,8 @@ async def deactivate(ctx):
 
     db = load_db(aysmsquared)
 
+    db.setdefault("channels", [])
+
     if ctx.channel.id in db["channels"]:
         db["channels"].remove(ctx.channel.id)
         save_db(aysmsquared, db)
@@ -585,19 +601,9 @@ async def deactivate(ctx):
         await ctx.send("I'm not active in this channel.")
     return
 
-@tree.command(name="freewill", description="freewill is when the bot does shit without asking")
+@tree.command(name="freewill_rates", description="configure freewill response/reply chances")
 @discord.app_commands.default_permissions(manage_guild=True)
-async def freewill(
-    ctx: discord.Interaction,
-    msgfreq: float = 0.03,
-    reactfreq: float = 0.05,
-    enabled: bool = True,
-    weighkeywords: bool = True,
-    block_current_channel: bool = False
-):
-    if not ctx.user.guild_permissions.manage_channels and not ctx.user.guild_permissions.manage_guild:
-        return await ctx.send("You do not have permission to activate the bot (need manage channels or manage guild)", ephemeral=True)
-
+async def freewill_rates(ctx: discord.Interaction, msgfreq: float = 0.03, reactfreq: float = 0.05, enabled: bool = True, weighkeywords: bool = True):
     aysmsquared = None
     if ctx.guild:
         aysmsquared = ctx.guild.id
@@ -614,21 +620,12 @@ async def freewill(
         "WeighKeywords" : weighkeywords,
     })
 
-    db["freewill"].setdefault("blocked_channels", [])
-    if block_current_channel and not str(ctx.channel.id) in db["freewill"]["blocked_channels"]:
-        db["freewill"]["blocked_channels"].append(str(ctx.channel.id))
-    elif str(ctx.channel.id) in db["freewill"]["blocked_channels"]:
-        db["freewill"]["blocked_channels"].remove(str(ctx.channel.id))
+
     messg = f"Freewill mode set to: {int(msgfreq*100)}% Reply Chance, {int(reactfreq*100)}% React Chance"
     if weighkeywords:
         messg = messg + " with weighed keywords"
     else:
         messg = messg + " without weighed keywords"
-
-    if block_current_channel:
-        messg = messg + f"\n-# Disabled in #{ctx.channel.name}"
-    else:
-        messg = messg + f"\n-# Enabled in #{ctx.channel.name}"
 
     if not enabled:
         messg = f"Freewill mode set to: Off."
@@ -640,13 +637,69 @@ async def freewill(
 
     save_db(aysmsquared, db)
     return
+@tree.command(name="freewill_blacklist", description="block freewill in channels")
+@discord.app_commands.default_permissions(manage_guild=True)
+async def freewill_rates(ctx: discord.Interaction, channel: discord.TextChannel = None):
+    aysmsquared = None
+    if ctx.guild:
+        aysmsquared = ctx.guild.id
+    else:
+        aysmsquared = ctx.channel.id
+
+    db = load_db(aysmsquared)
+    db.setdefault("freewill", {})
+    db["freewill"].setdefault("blocked_channels", [])
+
+    if channel is None:
+        out = f"Blacklisted Channels: {', '.join([f'<#{channelid}>' for channelid in db['freewill']['blocked_channels']])}"
+    elif not channel.id in db["freewill"]["blocked_channels"]:
+        out = f"Added channel {channel.mention} to Blacklist"
+        db["freewill"]["blocked_channels"].append(channel.id)
+        save_db(aysmsquared, db)
+    else:
+        out = f"Removed channel {channel.mention} from Blacklist"
+        db["freewill"]["blocked_channels"].remove(channel.id)
+        save_db(aysmsquared, db)
+
+    try:
+        await ctx.response.send_message(out)
+    except Exception:
+        await ctx.channel.send(out)
+@tree.command(name="freewill_whitelist", description="only allow freewill in certain channels")
+@discord.app_commands.default_permissions(manage_guild=True)
+async def freewill_rates(ctx: discord.Interaction, channel: discord.TextChannel = None):
+    aysmsquared = None
+    if ctx.guild:
+        aysmsquared = ctx.guild.id
+    else:
+        aysmsquared = ctx.channel.id
+
+    db = load_db(aysmsquared)
+    db.setdefault("freewill", {})
+    db["freewill"].setdefault("allowed_channels", [])
+
+    if channel is None:
+        out = f"Whitelisted Channels: {', '.join([f'<#{channelid}>' for channelid in db['freewill']['allowed_channels']])}"
+    elif not channel.id in db["freewill"]["allowed_channels"]:
+        out = f"Added channel {channel.mention} to Whitelist"
+        db["freewill"]["allowed_channels"].append(channel.id)
+        save_db(aysmsquared, db)
+    else:
+        out = f"Removed channel {channel.mention} from Whitelist"
+        db["freewill"]["allowed_channels"].remove(channel.id)
+        save_db(aysmsquared, db)
+
+    try:
+        await ctx.response.send_message(out)
+    except Exception:
+        await ctx.channel.send(out)
 
 @bot.hybrid_command(help="clears stm in channel")
 @app_commands.user_install()
 @app_commands.allowed_installs(guilds=True, users=True)
 @app_commands.allowed_contexts(guilds=True, dms=True, private_channels=True)
 async def wack(ctx):
-    if isinstance(ctx.channel, discord.TextChannel) and not ctx.author.guild_permissions.manage_channels and not ctx.author.guild_permissions.manage_guild and not str(ctx.author.id) in ownerIds:
+    if wackPermCheck and isinstance(ctx.channel, discord.TextChannel) and not ctx.author.guild_permissions.manage_channels and not ctx.author.guild_permissions.manage_guild and not str(ctx.author.id) in ownerIds:
         return await ctx.send("You do not have permission to clear memory", ephemeral=True)
 
     aysmsquared = None
@@ -695,12 +748,13 @@ async def sleep(ctx):
         f"Summarize the following conversation into a brief long-term memory suitable for character memory, "
         f"keeping it under 2000 characters. do NOT say things like \"Here's a summary of the conversation\", just give the plain summary, with no extra fluff"
     )
-    summary = await query_openai(prompt, stmcard)
-    summary = summary[:1999]
+    if stmcard:
+        summary = await query_openai(prompt, stmcard)
+        summary = summary[:1999]
 
-    db.setdefault("ltm", [])
-    db["ltm"].append(summary)
-    save_db(aysmsquared, db)
+        db.setdefault("ltm", [])
+        db["ltm"].append(summary)
+        save_db(aysmsquared, db)
 
     try:
         await ctx.send(sleepmsg)
@@ -727,6 +781,9 @@ async def sleepe(ctx):
         f"Summarize the following conversation into a brief long-term memory suitable for character memory, "
         f"keeping it under 2000 characters. do NOT say things like \"Here's a summary of the conversation\", just give the plain summary, with no extra fluff"
     )
+    if not stmcard:
+        return
+
     summary = await query_openai(prompt, stmcard)
     summary = summary[:1999]
 
@@ -774,14 +831,124 @@ async def reload(ctx):
     await bot.change_presence(activity=discord.CustomActivity(name=status))
     return
 
+@bot.hybrid_command(help="tell the Qup what to call you (blank to reset)")
+async def name(ctx, *, name: str = None):
+    aysmsquared = None
+    if ctx.guild:
+        aysmsquared = ctx.guild.id
+    else:
+        aysmsquared = ctx.channel.id
+
+    db = load_db(aysmsquared)
+    db.setdefault("names", {})
+    if name:
+        db["names"][str(ctx.author.id)] = name
+        res = f"I'll call you {name} now"
+    else:
+        oldname = db["names"].pop(str(ctx.author.id), None)
+        res = f"I'll no longer call you {oldname} now"
+
+    save_db(ctx.guild.id, db)
+
+    await ctx.send(res)
+    return
+
+@bot.hybrid_command(help="give the Qup per-channel instructions (blank to reset)")
+async def instruct(ctx, *, instruction: str = None):
+    if ctx.guild and not ctx.author.guild_permissions.manage_channels and not ctx.author.guild_permissions.manage_guild and not str(ctx.author.id) in ownerIds:
+        return await ctx.send("You do not have permission to set instructions", ephemeral=True)
+
+    aysmsquared = None
+    if ctx.guild:
+        aysmsquared = ctx.guild.id
+    else:
+        aysmsquared = ctx.channel.id
+
+    db = load_db(aysmsquared)
+    db.setdefault("instruct", {})
+    if instruction:
+        db["instruct"][str(ctx.channel.id)] = instruction
+        res = f"Instructions for channel: {instruction}"
+    else:
+        db["instruct"].pop(str(ctx.channel.id), None)
+        res = f"Removed instructions for channel"
+
+    save_db(ctx.guild.id, db)
+
+    await ctx.send(res)
+    return
+
+@bot.hybrid_command(help="view and manage the Qup's long term memories")
+@app_commands.describe(query="leave blank for list, input index to delete, or string to append thing to ltm")
+async def ltm(ctx, *, query: str = ""):
+    if ctx.guild and not ctx.author.guild_permissions.manage_channels and not ctx.author.guild_permissions.manage_guild and not str(ctx.author.id) in ownerIds:
+        return await ctx.send("You do not have permission to edit memories", ephemeral=True)
+
+    aysmsquared = None
+    if ctx.guild:
+        aysmsquared = ctx.guild.id
+    else:
+        aysmsquared = ctx.channel.id
+
+    db = load_db(aysmsquared)
+    db.setdefault("ltm", [])
+
+    if query.isdigit():
+        if len(db["ltm"]) <= int(query):
+            res = "invalid index"
+        else:
+            removed = db["ltm"].pop(int(query))
+            res = f"deleted memory `{removed}`"
+            save_db(ctx.guild.id, db)
+    elif query:
+        db["ltm"].append(query)
+        res = f"inserted memory: {query}"
+        save_db(ctx.guild.id, db)
+    else:
+        i = 0
+        memlist = ""
+        for mem in db["ltm"]:
+            memlist += f"{i}. {mem}\n"
+            i+=1
+        res = "```\nList of Memories:\n"+memlist+"```"
+
+    await ctx.send(res[:2000])
+    return
+
+def relativetime(time: float):
+    time = round(time)
+    days = time//86400
+    hours = (time%86400)//3600
+    minutes = (time%3600)//60
+    seconds = (time%60)
+    ts = ''
+    if days:
+        ts+=f"{days}d, "
+    if hours:
+        ts+=f"{hours}h "
+    if minutes:
+        ts+=f"{minutes}m "
+    if seconds:
+        ts+=f"{seconds}s"
+    return ts
+
 @bot.hybrid_command(help="shows bot info")
 async def about(ctx):
+    s = "s are" if len(ownerIds) > 1 else " is"
+    img = " 🖼️" if image_support else ""
     embed = discord.Embed(
-        title="💕🍵✨ QT-AI",
-        description="QT-AI is a self-hostable AI Discord Chatbot system.",
+        title="💕🍵✨ QuteTea AI",
+        description=f"""**QuteTea AI** is a self-hostable Discord AI Chatbot.
+        **[Github Repo](https://github.com/Maristocratic-Communications/QT-AI)**
+
+        This Qup's owner{s} {', '.join([f'**<@{ownerid}>**' for ownerid in ownerIds])}
+        In **{len(bot.guilds)}** servers
+        Awake for **{relativetime(datetime.now().timestamp() - startup_time or 0).strip()}**
+        This Qup's AI model is **`{Model}`{img}**"""
+        ,
         color=discord.Color.pink()
     )
-    embed.set_footer(text="QT-AI v1.5 by @mari.avif")
+    embed.set_footer(text="QuteTea AI v1.6 by @mari.avif")
     await ctx.send(embed=embed)
     return
 
@@ -808,20 +975,20 @@ async def eval(ctx, *, prompt: str):
         complete = intro + spaced + ending
         exec(complete)
 
-@bot.hybrid_command(help="restarts the bot")
+@bot.hybrid_command(help="restarts the Qup")
 async def restart(ctx):
     if str(ctx.author.id) in ownerIds:
         print("restart has been triggered...")
         await ctx.send("restarting bot...")
         os.execv(sys.executable, ['python'] + sys.argv)
     else:
-        await ctx.send("no")
+        await ctx.send("You can't do that, you're not the owner")
 
-@tree.command(name="ask", description="ask the bot something")
+@tree.command(name="ask", description="ask the Qup something")
 @app_commands.user_install()
 @app_commands.allowed_installs(guilds=True, users=True)
 @app_commands.allowed_contexts(guilds=True, dms=True, private_channels=True)
-async def freewill(ctx: discord.Interaction, prompt: str):
+async def ask_cmd(ctx: discord.Interaction, prompt: str):
     await ctx.response.defer()
 
     aysmsquared = None
@@ -845,36 +1012,25 @@ async def freewill(ctx: discord.Interaction, prompt: str):
     db.setdefault("ltm", [])
     ltmcard = db["ltm"]
 
-    stmcard.append({"role": "user", "content": f'[{ctx.user.global_name or ctx.user.name}] {prompt}'})
+    stmcard.append({"role": "user", "content": f'[{db.get("names", {}).get(str(ctx.author.id), None) or ctx.user.global_name or ctx.user.name}] {prompt}'})
 
-    # ltm because yes
-    ltm = ""
-    for msg in ltmcard:
-        ltm = ltm + f"{msg}\n"
-
-    query = await makeprompt(ltm)
-
-    response = await query_openai(query, stmcard)
-
-    # normalize ts that pmo icl
-    if not response.strip():
-        response = errorMessage
-
-    normalized = re.sub(r"[\u200B\u00A0]", " ", response)
-    normalized = normalized.replace("꞉", ":")
-    trimmed_response = normalized.replace(f"{botName}:", "").strip()
-    cut_response = trimmed_response
-    msg = SimpleNamespace(id=None)
-
-    for emoj in emojis:
-        cut_response = cut_response.replace(emoj, emojis[emoj])
+    mem_resp, disc_resp = await get_bot_response(ltmcard, stmcard)
 
     try:
-        msg = await ctx.followup.send(cut_response[:2000], allowed_mentions=discord.AllowedMentions.none())
+        msg = await ctx.followup.send(disc_resp, allowed_mentions=discord.AllowedMentions.none())
     except Exception:
+        msg = SimpleNamespace(id=None)
         print(f"failed to send /ask message in {ctx.channel.id}")
-    stmcard.append({"role": "assistant", "content": trimmed_response, "_discord_message_id": msg.id})
+    stmcard.append({"role": "assistant", "content": mem_resp, "_discord_message_id": msg.id})
     save_db(aysmsquared, db)
+
+@tree.command(name="source", description="get bot's source code")
+@app_commands.user_install()
+@app_commands.allowed_installs(guilds=True, users=True)
+@app_commands.allowed_contexts(guilds=True, dms=True, private_channels=True)
+async def source_cmd(ctx: discord.Interaction):
+    await ctx.response.defer()
+    await ctx.followup.send(file=discord.File(__file__))
 
 # end section because i think i eat sand sometimes
 
@@ -886,7 +1042,7 @@ async def query_openai(prompt, history: list = []): # include the query
             "model": modl,
             "messages": [{"role": "system", "content": prompt}, *history],
             "stream": True,
-            "reasoning_effort": "none",
+            "reasoning_effort": reasoning_effort,
             "temperature": temperature,
             "frequency_penalty": repeatPenalty - 1.0,
             "top_k": top_k,
@@ -894,8 +1050,10 @@ async def query_openai(prompt, history: list = []): # include the query
             "max_tokens": 16384
         }
 
+        headers = {"Authorization": f"Bearer {API_KEY}"} if API_KEY else {}
+
         async with aiohttp.ClientSession() as session:
-            async with session.post(url, json=data) as resp:
+            async with session.post(url, json=data, headers=headers) as resp:
                 if resp.status != 200:
                     return f"Error: {resp.status}, {await resp.text()}"
 
@@ -920,6 +1078,8 @@ async def query_openai(prompt, history: list = []): # include the query
                             except json.JSONDecodeError:
                                 pass
 
+                if "exceed_context_size_error" in full_response and full_response.startswith('"Error: 400, '):
+                    full_response = toolongmsg
                 return full_response
 
     except Exception as e:
@@ -945,31 +1105,15 @@ def save_db(serverId, db):
 
     os.replace(temp, path)
 
-def nsfw_filter(inputted: str, noNSFW: bool = True) -> str:
+def nsfw_filter(inputted: str, noNSFW: bool = True):
     if not noNSFW:
         return True
 
-    nsfw_keywords = [
-        "sex", "nude", "naked", "porn",
-        "boobs", "breasts", "cock", "dick",
-        "penis", "vagina", "anal", "s3x",
-        "cum", "orgasm", "clit", "sperm",
-        "jork", "goon", "dong", "fap",
-        "pussy", "coochie", "cooch", "vajayjay",
-        "tits", "nipples", "areola", "milf", "dilf",
-        "bdsm", "fetish", "deepthroat",
-        "handjob", "blowjob",
-        "rimjob", "doggystyle",
-        "threesome", "foursome", "gangbang",
-        "creampie", "cumshot", "bukkake",
-        "spitroast", "sixtynine", "jerking",
-        "masturbate", "masturbation", "jerk off",
-        "dildo", "buttplug", "vibrator",
-        "strapon", "pegging", "fleshlight",
-        "moan", "vore", "onlyfans",
-        "camgirl", "camguy", "camwhore",
-        "hentai", "rule34", "rape"
-    ]
+    nsfw_b64 = b'c2V4LG51ZGUsbmFrZWQscG9ybixib29icyxicmVhc3RzLGNvY2ssZGljayxwZW5pcyx2YWdpbmEsYW5hbCxzM3gsY3VtLG9yZ2FzbSxjbGl0LHNwZXJtLGpvcmssZ29vbixkb25nLGZhcCxwdXNzeSxjb29jaGllLGNvb2NoLHZhamF5amF5LHRpdHMsbmlwcGxlcyxhcmVvbGEsbWlsZixkaWxmLGJkc20sZmV0aXNoLGRlZXB0aHJvYXQsaGFuZGpvYixibG93am9iLHJpbWpvYixkb2dneXN0eWxlLHRocmVlc29tZSxmb3Vyc29tZSxnYW5nYmFuZyxjcmVhbXBpZSxjdW1zaG90LGJ1a2tha2Usc3BpdHJvYXN0LHNpeHR5bmluZSxqZXJraW5nLG1hc3R1cmJhdGUsbWFzdHVyYmF0aW9uLGplcmsgb2ZmLGRpbGRvLGJ1dHRwbHVnLHZpYnJhdG9yLHN0cmFwb24scGVnZ2luZyxmbGVzaGxpZ2h0LG1vYW4sdm9yZSxvbmx5ZmFucyxjYW1naXJsLGNhbWd1eSxjYW13aG9yZSxoZW50YWkscnVsZTM0LHJhcGU='
+
+    nsfw_words = b64decode(nsfw_b64).decode('ascii')
+
+    nsfw_keywords = nsfw_words.split(",")
 
     for keyword in nsfw_keywords:
         if f" {keyword}" in inputted.lower() or inputted.startswith(keyword):
