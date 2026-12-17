@@ -502,7 +502,7 @@ async def on_raw_reaction_add(payload):
         db.setdefault("ltm", [])
         ltmcard = db["ltm"]
 
-        mem_resp, disc_resp = get_bot_response(ltmcard, stm[:orig_id], None, message.channel)
+        mem_resp, disc_resp = await get_bot_response(ltmcard, stm[:orig_id], None, message.channel)
 
         try:
             await message.edit(content=disc_resp)
@@ -881,7 +881,7 @@ async def instruct(ctx, *, instruction: str = None):
 @bot.hybrid_command(help="view and manage the Qup's long term memories")
 @app_commands.describe(query="leave blank for list, input index to delete, or string to append thing to ltm")
 async def ltm(ctx, *, query: str = ""):
-    if ctx.guild and not ctx.author.guild_permissions.manage_channels and not ctx.author.guild_permissions.manage_guild and not str(ctx.author.id) in ownerIds:
+    if query and ctx.guild and not ctx.author.guild_permissions.manage_channels and not ctx.author.guild_permissions.manage_guild and not str(ctx.author.id) in ownerIds:
         return await ctx.send("You do not have permission to edit memories", ephemeral=True)
 
     aysmsquared = None
