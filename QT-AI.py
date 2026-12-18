@@ -61,7 +61,7 @@ def load_config(config, BOT_TOKEN):
         "likes": config.get("likes", "").replace("{bot_name}", botName),
         "dislikes": config.get("dislikes", "").replace("{bot_name}", botName),
         "appearance": config.get("appearance", "").replace("{bot_name}", botName),
-        "responseSetup": config.get("responseSetup", "Keep your responses natural and human-like. Avoid technical jargon about memory or processing, don't say things like 'I have you in my knowledge database' or 'I stored information about you.' Instead, talk as if you're a real person chatting casually.").replace("{bot_name}", botName),
+        "responseSetup": config.get("responseSetup", "Keep your responses natural and human-like. Avoid technical jargon about memory or processing, don't say things like 'I have you in my knowledge database' or 'I stored information about you.' Instead, talk as if you're a real person chatting casually. Messages are prefixed with the sender's username in square brackets.").replace("{bot_name}", botName),
         "sampleConvo": config.get("sampleConvo", "").replace("{bot_name}", botName),
         "age": config.get("age", ""),
         "errorMessage": config.get("errorMessage", "{bot_name} has encountered an error. please say that again").replace("{bot_name}", botName),
@@ -473,7 +473,6 @@ def makeprompt(ltm, reply_block = None, instruct = None, channelname = None):
     + f"{time_line}\n"
     + (f"{responseSetup}\n" if responseSetup else "")
     + "Don't repeat yourself or rephrase previous messages.\n"
-    + "Messages are prefixed with the sender's username in square brackets.\n"
     + (f"{sampleconvers}\n" if sampleconvers else "")
     + f"{replyblock2}"
     )
