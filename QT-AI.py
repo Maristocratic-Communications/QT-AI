@@ -55,7 +55,7 @@ def load_config(config, BOT_TOKEN):
         "ownerId": own,
         "botName": botName,
         "botPrefix": botPrefix,
-        "status": config.get("status", f"use {botPrefix}help"),
+        "status": config.get("status", f"use {botPrefix}help").replace("{botPrefix}", botPrefix),
         "mainPrompt": config.get("mainPrompt", "You are a Template bot for QuteTea with a default config. Your name is set to {bot_name}.").replace("{bot_name}", botName),
         "knowledge": "\n".join(fact.replace("{bot_name}", botName) for fact in config.get("knowledge", [])),
         "likes": config.get("likes", "").replace("{bot_name}", botName),
