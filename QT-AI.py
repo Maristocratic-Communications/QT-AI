@@ -393,9 +393,13 @@ async def get_bot_response(ltmcard, stmcard, reply_block = None, channel = None)
     if channel and random.random() < summarizeChance:
         await sleepe(aysmsquared, channel.id)
 
-    instruct = db.get("instruct", {}).get(str(channel.id), None)
-    if isinstance(channel, discord.TextChannel):
-        channelname = channel.name
+    if channel:
+        instruct = db.get("instruct", {}).get(str(channel.id), None)
+        if isinstance(channel, discord.TextChannel):
+            channelname = channel.name
+    else:
+        instruct = None
+        channelname = None
 
     # Prompt
     query = makeprompt(ltm, reply_block, instruct, channelname)
