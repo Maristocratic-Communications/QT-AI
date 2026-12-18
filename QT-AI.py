@@ -390,7 +390,7 @@ async def get_bot_response(ltmcard, stmcard, reply_block = None, channel = None)
         db = load_db(aysmsquared)
 
     # Random LTM summarization
-    if random.random() < summarizeChance:
+    if channel and random.random() < summarizeChance:
         await sleepe(aysmsquared, channel.id)
 
     instruct = db.get("instruct", {}).get(str(channel.id), None)
@@ -996,7 +996,7 @@ async def ask_cmd(ctx: discord.Interaction, prompt: str):
     db.setdefault("ltm", [])
     ltmcard = db["ltm"]
 
-    stmcard.append({"role": "user", "content": f'[{db.get("names", {}).get(str(ctx.author.id), None) or ctx.user.global_name or ctx.user.name}] {prompt}'})
+    stmcard.append({"role": "user", "content": f'[{db.get("names", {}).get(str(ctx.user.id), None) or ctx.user.global_name or ctx.user.name}] {prompt}'})
 
     mem_resp, disc_resp = await get_bot_response(ltmcard, stmcard)
 
