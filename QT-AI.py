@@ -14,8 +14,12 @@ from base64 import b64decode
 
 # Load dotEnv and Keys
 load_dotenv(Path(".") / ".env", override=True) # Supprot for QuteTea Qettle
-with open("config.json", "r") as f:
-    config = json.load(f)
+try:
+    with open("config.json", "r") as f:
+        config = json.load(f)
+except FileNotFoundError:
+    print("please supply a config file!")
+    sys.exit()
 
 def mentionfromtoken(BOT_TOKEN):
     tokb64 = BOT_TOKEN.split(".")[0]
@@ -25,6 +29,10 @@ def mentionfromtoken(BOT_TOKEN):
 # Load Config Keys
 BOT_TOKEN = os.getenv("BOT_TOKEN")
 API_KEY = os.getenv("API_KEY")
+
+if BOT_TOKEN is None:
+    print("please supply a bot token!")
+    sys.exit()
 startup_time = None
 
 def load_config(config, BOT_TOKEN):
@@ -395,8 +403,7 @@ async def get_bot_response(ltmcard, stmcard, reply_block = None, channel = None)
 
     if channel:
         instruct = db.get("instruct", {}).get(str(channel.id), None)
-        if isinstance(channel, discord.TextChannel):
-            channelname = channel.name
+        channelname = channel.name if isinstance(channel, discord.TextChannel) else None
     else:
         instruct = None
         channelname = None
