@@ -3,7 +3,9 @@ Self-Hostable AI Chatbot for Discord
 
 ## Setup Instructions
 
-Step 0. Make sure an OpenAI-compatible API (llama-server preferred) is set up, running, and working. QT-AI does not support API authentication.
+Step 0. Make sure an OpenAI-compatible API (llama-server preferred) is set up, running, and working.
+
+I believe most cloud providers with standard OpenAI authentication should work (minus modality detection, which is llama-server specific and has a manual config fallback), but it is not tested. ollama and llama-server are known working.
 
 Step 1. Set up and Enable the Python Venv. The start.sh and start.bat expect the venv to be in python-venv, so run `python -m venv ./python-venv/` to create the venv
 
