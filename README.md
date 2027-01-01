@@ -52,7 +52,7 @@ Step 6. Run the bot using start.sh or start.bat
     "repeatPenalty": 1.2, // AI Generation repeat penalty. <1 rewards the bot for reusing tokens, >1 punishes it for doing so.
     "wackmsg": "Short term memory cleared.", // Message to use when /wack is ran (the STM is cleared)
     "sleepmsg": "Long term memory saved.", // Message to send when /sleep is ran (an entry is added to the LTM)
-    "toolongmsg": "This conversation has gotten too long. Please start a new one.". // Message to send when the context menu is full
+    "toolongmsg": "This conversation has gotten too long. Please start a new one.", // Message to send when the context menu is full
     "top_k": 50, // AI Generation top_k
     "top_p": 0.9, // AI Generation top_p
     "emojis": {}, // Bot's "emojis", which are strings replaced by other strings in the frontend. Can help finicky models to get discord emojis right or not fail on emoticons
@@ -65,7 +65,7 @@ Step 6. Run the bot using start.sh or start.bat
     "wackPermCheck": true, // If True, it executes a permission check on the user invoking /wack. If false, it does not
     "reasoning_effort": "none", // Sets the LLM's reasoning effort. recommended values for QuteTea AI are "none" and "low".
     "multiple_messages": false, // If true, the bot can send multiple messages for a single response. Splits on double Linebreaks.
-    "image_format": 'JPEG', // STM image format
+    "image_format": "JPEG", // STM image format
     "image_quality": 60, // STM image quality
     "image_max_size": 512, // STM max stored image dimensions. downscaled internally without stretching
     "resp_timeout": 120 // max time, in seconds, the bot will wait for an API response
