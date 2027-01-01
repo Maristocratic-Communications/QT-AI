@@ -63,7 +63,12 @@ Step 6. Run the bot using start.sh or start.bat
     "strict_memory": false, // If True, it prevents STM entries from user messages to be written before a bot's response is. Also prevents bot messages from being read as a side effect.
     "read_bot_messages": true, // If False, bot messages are ignored and not added to the STM
     "wackPermCheck": true, // If True, it executes a permission check on the user invoking /wack. If false, it does not
-    "reasoning_effort": "none" // Set's the LLM's reasoning effort. recommended values for QuteTea AI are "none" and "low".
+    "reasoning_effort": "none", // Sets the LLM's reasoning effort. recommended values for QuteTea AI are "none" and "low".
+    "multiple_messages": false, // If true, the bot can send multiple messages for a single response. Splits on double Linebreaks.
+    "image_format": 'JPEG', // STM image format
+    "image_quality": 60, // STM image quality
+    "image_max_size": 512, // STM max stored image dimensions. downscaled internally without stretching
+    "resp_timeout": 120 // max time, in seconds, the bot will wait for an API response
 }
 ```
 
