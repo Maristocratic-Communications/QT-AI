@@ -89,6 +89,11 @@ def load_config(config, BOT_TOKEN):
         "read_bot_messages": config.get("read_bot_messages", True),
         "wackPermCheck": config.get("wackPermCheck", True),
         "reasoning_effort": config.get("reasoning_effort", "none"),
+        "multiple_messages": config.get("multiple_messages", False),
+        "image_format": config.get("image_format", 'JPEG'),
+        "image_quality": config.get("image_quality", 60),
+        "image_max_size": config.get("image_max_size", 512),
+        "resp_timeout": config.get("resp_timeout", 120), # set to null to remove timeout
     }
 
     image_support = config.get("image_support")
@@ -159,6 +164,101 @@ async def on_message(message):
     if message.content.lower().startswith("!ignore") or message.content.lower().endswith("!ignore"):
         return
 
+    if message.content.lower().startswith("!edit "): #find message in STM, replace it, edit discord message, whatever idfc
+        new_cont = message.content[6:2006]
+        if message.reference is None:
+            return
+
+        msgid = message.reference.message_id
+        msg = await message.channel.fetch_message(msgid)
+
+        if msg.author.id != bot.user.id:
+            return
+        if msg.content == "https://media.discordapp.net/attachments/1113681992593186878/1384914814161260667/3OjRd.gif":
+            return
+        if msg.reference is None:
+            return
+
+        msgid2 = msg.reference.message_id
+        msg2 = await message.channel.fetch_message(msgid2)
+        if message.author.id != msg2.author.id:
+            return
+
+        aysmsquared = None
+        if message.guild:
+            aysmsquared = message.guild.id
+        else:
+            aysmsquared = message.channel.id
+        db = load_db(aysmsquared)
+
+        if not "stm" in db:
+            return
+        if not str(message.channel.id) in db["stm"]:
+            return
+        stm = db["stm"][str(message.channel.id)]
+
+        msg, orig_id = await get_message_stm_from_id(stm, msg)
+
+        if orig_id:
+            stm[orig_id]["content"] = new_cont
+            if "_discord_message_ids" in stm[orig_id]:
+                del stm[orig_id]["_discord_message_ids"]
+            await msg.edit(content=new_cont)
+
+        save_db(aysmsquared, db)
+        try:
+            await message.delete()
+        except Exception:
+            pass # no permission?
+
+        return
+
+    if message.content.lower() == "!delete": #find message in STM, delete it, delete discord message, delete thing
+        if message.reference is None:
+            return
+
+        msgid = message.reference.message_id
+        msg = await message.channel.fetch_message(msgid)
+
+        if msg.author.id != bot.user.id:
+            return
+        if msg.content == "https://media.discordapp.net/attachments/1113681992593186878/1384914814161260667/3OjRd.gif":
+            return
+        if msg.reference is None:
+            return
+
+        msgid2 = msg.reference.message_id
+        msg2 = await message.channel.fetch_message(msgid2)
+        if message.author.id != msg2.author.id:
+            return
+
+        aysmsquared = None
+        if message.guild:
+            aysmsquared = message.guild.id
+        else:
+            aysmsquared = message.channel.id
+        db = load_db(aysmsquared)
+
+        if not "stm" in db:
+            return
+        if not str(message.channel.id) in db["stm"]:
+            return
+        stm = db["stm"][str(message.channel.id)]
+
+        msg, orig_id = await get_message_stm_from_id(stm, msg)
+
+        if orig_id:
+            stm.pop(orig_id)
+            await msg.delete()
+
+        save_db(aysmsquared, db)
+        try:
+            await message.delete()
+        except Exception:
+            pass # no permission?
+
+        return
+
     await bot.process_commands(message)
     if message.content.startswith(botPrefix):
         return
@@ -222,31 +322,31 @@ async def on_message(message):
             if not nsfw_filter(message.content, noNSFW):
                 return await message.channel.send("Sorry, but NSFW content isn't allowed")
 
-            messagedata = message.content
-            if not messagedata:
-                messagedata = await unyap(message) # attempts to transcribe a voice message
+            messagedata = await process_message(message)
 
-            stmcard.append({"role": "user", "content": f'[{db.get("names", {}).get(str(message.author.id), None) or message.author.global_name or message.author.name}] {messagedata}'})
+            stmcard.append({"role": "user", "content": f'[{get_name(message.author, db)}] {messagedata}', "_user_discord_message_id": message.id})
 
             if not message.channel.id in typing_locks:
                 typing_locks[message.channel.id] = asyncio.Lock()
 
             async with typing_locks[message.channel.id]:
+                mem_resp, disc_resp = None, None
                 async with message.channel.typing():
-                    typing_locks[message.channel.id] = True
-                    mem_resp, disc_resp = await get_bot_response(ltmcard, stmcard, None, message.channel)
-
                     try:
-                        msg = await message.reply(disc_resp, allowed_mentions=discord.AllowedMentions.none())
+                        mem_resp, disc_resp = await asyncio.wait_for(get_bot_response(ltmcard, stmcard, None, message.channel), timeout=resp_timeout)
+                    except asyncio.TimeoutError:
+                        mem_resp, disc_resp = errorMessage, errorMessage
+                try:
+                    msg = await message.reply(disc_resp, allowed_mentions=discord.AllowedMentions.none())
+                except Exception:
+                    try:
+                        msg = await message.channel.send(disc_resp, allowed_mentions=discord.AllowedMentions.none())
                     except Exception:
-                        try:
-                            msg = await message.channel.send(disc_resp, allowed_mentions=discord.AllowedMentions.none())
-                        except Exception:
-                            msg = SimpleNamespace(id=None)
-                            print(f"failed to send freewill message in #{message.channel.name} ({message.channel.id})")
-                    stmcard.append({"role": "assistant", "content": mem_resp, "_discord_message_id": msg.id})
-                    save_db(aysmsquared, db)
-                    return
+                        msg = SimpleNamespace(id=None)
+                        print(f"failed to send freewill message in #{message.channel.name} ({message.channel.id})")
+                stmcard.append({"role": "assistant", "content": mem_resp, "_discord_message_id": msg.id})
+                save_db(aysmsquared, db)
+                return
 
         if random.random() < currentReactChance:
             if message.author.bot:
@@ -305,15 +405,13 @@ async def on_message(message):
                 if replied_to.author == bot.user:
                     reply_block = f"{botName}: {replied_to.content}\n" + reply_block
                 else:
-                    reply_block = f"{db.get("names", {}).get(str(replied_to.author.id), None) or replied_to.author.global_name or replied_to.author.name}: {replied_to.content}\n" + reply_block
+                    reply_block = f"[{get_name(replied_to.author, db)}] {replied_to.content}\n" + reply_block
                 ref = replied_to.reference
                 depth += 1
 
-        messagedata = message.content
-        if not messagedata:
-            messagedata = await unyap(message) # attempts to transcribe a voice message
+        messagedata = await process_message(message)
 
-        stmcard.append({"role": "user", "content": f'[{db.get("names", {}).get(str(message.author.id), None) or message.author.global_name or message.author.name}] {messagedata}'})
+        stmcard.append({"role": "user", "content": f'[{get_name(message.author, db)}] {messagedata}', "_user_discord_message_id": message.id})
         # Image processing
         imgs = []
         for attachment in message.attachments:
@@ -324,20 +422,19 @@ async def on_message(message):
                     pn2 = io.BytesIO()
 
                     w, h = im.size
-                    maxsize = 512
-                    xsf = w / maxsize
-                    ysf = h / maxsize
+                    xsf = w / image_max_size
+                    ysf = h / image_max_size
                     if xsf > ysf:
-                        nw = maxsize
+                        nw = image_max_size
                         nh = int(h/xsf)
                     else:
-                        nh = maxsize
+                        nh = image_max_size
                         nw = int(w/ysf)
 
                     if nw < w: # downscale if smaller
                         im = im.resize((nw,nh))
                     im = im.convert("RGB")
-                    im.save(pn2, format='JPEG', quality=60)
+                    im.save(pn2, format=image_format, quality=image_quality)
                     imgs.append(base64.b64encode(pn2.getvalue()).decode("ascii"))
                 except Exception as e:
                     print(f"image processing error: {e}")
@@ -361,11 +458,18 @@ async def on_message(message):
             typing_locks[message.channel.id] = asyncio.Lock()
 
         async with typing_locks[message.channel.id]:
+            mem_resp, disc_resp = None, None
             async with message.channel.typing():
-                typing_locks[message.channel.id]
+                try:
+                    mem_resp, disc_resp = await asyncio.wait_for(get_bot_response(ltmcard, stmcard, None, message.channel), timeout=resp_timeout)
+                except asyncio.TimeoutError:
+                    mem_resp, disc_resp = errorMessage, errorMessage
 
-                mem_resp, disc_resp = await get_bot_response(ltmcard, stmcard, reply_block, message.channel)
-
+            if multiple_messages:
+                msgs = []
+                for i, msgtxt in enumerate(disc_resp.split("\n\n")):
+                    msgs.append(await wrap_message_send(message, msgtxt, i))
+            else:
                 try:
                     msg = await message.reply(disc_resp, allowed_mentions=discord.AllowedMentions.none())
                 except Exception:
@@ -380,8 +484,77 @@ async def on_message(message):
         # Update STM
         if strict_memory:
             stmcard.append(usr_msg)
-        stmcard.append({"role": "assistant", "content": mem_resp, "_discord_message_id": msg.id})
+
+        if multiple_messages:
+            stmcard.append({"role": "assistant", "content": mem_resp, "_discord_message_id": msgs[0].id, "_discord_message_ids": [msg.id for msg in msgs]})
+        else:
+            stmcard.append({"role": "assistant", "content": mem_resp, "_discord_message_id": msg.id})
         save_db(aysmsquared, db)
+
+# helper code turned into functions
+async def process_message(message):
+    messagedata = message.content
+    if not messagedata:
+        messagedata = await unyap(message) # attempts to transcribe a voice message
+    if not messagedata:
+        messagedata = ""
+
+    if messagedata.startswith(f"<@{bot.user.id}>"): # strip leading bot ping entirely
+        messagedata = messagedata[len(f"<@{bot.user.id}>"):].strip()
+
+    if "<@" in messagedata: # check other @ mentions
+        ats = get_all_mentions(messagedata)
+        for ment in ats:
+            mstr = f"<@{ment}>"
+            sment = await roleuser_name(ment, message.guild)
+            messagedata = messagedata.replace(mstr, sment)
+    return messagedata
+
+def get_all_mentions(inpt: str):
+  stpd = inpt.split("<@")
+  stpd2 = [n.split(">")[0] for n in stpd]
+
+  stpd3 = []
+  for ent in stpd2:
+    if ent.isdigit() or (ent[1:].isdigit() and ent[0] == "&"):
+      if not ent in stpd3:
+        stpd3.append(ent)
+
+  return stpd3
+
+async def roleuser_name(strid: str, guild):
+    name = None
+    if strid.startswith("&"):
+        name = "unknown-role"
+        try:
+            role = await guild.fetch_role(int(strid[1:])) # strip & from thingy
+            if role:
+                name = role.name
+        except discord.NotFound, discord.HTTPException:
+            pass
+    else:
+        name = "unknown-user"
+        try:
+            user = await bot.fetch_user(int(strid))
+            if user:
+                name = user.global_name or user.name
+        except discord.NotFound, discord.HTTPException:
+            pass
+
+    return f"@{name}"
+
+async def wrap_message_send(message, msgtxt, i):
+    try:
+        if i != 0: # a pretty clever branching hack :P
+            raise Exception()
+        sent = await message.reply(msgtxt, allowed_mentions=discord.AllowedMentions.none())
+    except Exception:
+        try:
+            sent = await message.channel.send(msgtxt, allowed_mentions=discord.AllowedMentions.none())
+        except Exception as e:
+            print(e)
+            sent = SimpleNamespace(id=None)
+    return sent
 
 async def get_bot_response(ltmcard, stmcard, reply_block = None, channel = None):
     # Load LTM
@@ -421,6 +594,8 @@ async def get_bot_response(ltmcard, stmcard, reply_block = None, channel = None)
 
     if trimmed_response.startswith("["):
         trimmed_response = trimmed_response.split("]", 1)[1].strip()
+    if trimmed_response.startswith(f"{botName}: "):
+        trimmed_response = trimmed_response[len(f"{botName}: "):]
 
     for sub in subs:
         trimmed_response = trimmed_response.replace(sub, subs[sub])
@@ -478,6 +653,72 @@ def makeprompt(ltm, reply_block = None, instruct = None, channelname = None):
     )
     return query
 
+async def get_message_stm_from_id(stm, message):
+    orig_id = None
+
+    for i, msg in enumerate(stm):
+        if msg.get('_discord_message_id') == message.id or message.id in msg.get('_discord_message_ids', []):
+            orig_id = i
+            if message.id in msg.get('_discord_message_ids', []) and not msg.get('_discord_message_id') == message.id:
+                message = await bot.get_channel(message.channel.id).fetch_message(msg['_discord_message_id']) # fetch original
+            break
+
+    # drop all extra messages
+    for msgid in stm[orig_id].get('_discord_message_ids', [])[1:]:
+        try:
+            await bot.get_partial_messageable(message.channel.id).get_partial_message(msgid).delete()
+        except discord.NotFound:
+            pass
+
+    return message, orig_id
+
+def get_name(user, db):
+    return db.get("names", {}).get(str(user.id), None) or user.global_name or user.name
+
+# update stm on message edit
+@bot.event
+async def on_raw_message_edit(payload):
+    data = payload.data
+
+    if not "content" in data: # we dont care about attachments or other things
+        return
+
+    content = data["content"]
+    guildid = payload.guild_id
+    channelid = payload.channel_id
+    messageid = payload.message_id
+
+    aysmsquared = None
+    if guildid:
+        aysmsquared = guildid
+    else:
+        aysmsquared = channelid
+    db = load_db(aysmsquared)
+
+    message = await bot.get_channel(channelid).fetch_message(messageid)
+    new_text = await process_message(message)
+    new_text = f"[{get_name(message.author, db)}] {new_text}"
+
+    db = load_db(aysmsquared) # reduce race time
+
+    if not "stm" in db:
+        return
+    if not str(channelid) in db["stm"]:
+        return
+
+    for stment in db["stm"][str(channelid)]:
+        if not "_user_discord_message_id" in stment:
+            continue
+        if stment["_user_discord_message_id"] != messageid:
+            continue
+        if type(stment["content"]) is list:
+            stment["content"][0]["text"] = new_text
+        else:
+            stment["content"] = new_text
+
+    save_db(aysmsquared, db)
+
+# regenerate message
 @bot.event
 async def on_raw_reaction_add(payload):
     message = await bot.get_channel(payload.channel_id).fetch_message(payload.message_id)
@@ -500,10 +741,11 @@ async def on_raw_reaction_add(payload):
     db = load_db(aysmsquared)
 
     stm = db["stm"][str(payload.channel_id)]
-    orig_id = None
-    for i, msg in enumerate(stm):
-        if msg.get('_discord_message_id') == message.id:
-            orig_id = i
+
+    message, orig_id = await get_message_stm_from_id(stm, message)
+    # redo this check
+    if message.content == "https://media.discordapp.net/attachments/1113681992593186878/1384914814161260667/3OjRd.gif":
+        return
 
     if orig_id is not None:
         try:
@@ -769,8 +1011,8 @@ async def sleepe(aysmsquared, channel_id):
     )
 
     conversation = "\n".join(
-        f"[{botName}] {msg['content']}" if msg["role"] == "assistant"
-        else msg["content"]
+        f"[{botName}] {content_to_text(msg['content'])}" if msg["role"] == "assistant"
+        else content_to_text(msg["content"])
         for msg in stmcard
         if msg["role"] in ("assistant", "user")
     )
@@ -786,6 +1028,19 @@ async def sleepe(aysmsquared, channel_id):
     save_db(aysmsquared, db)
 
     return
+
+def content_to_text(content): # Claude, fix my program
+    if isinstance(content, str):
+        return content
+    parts = []
+    for part in content or []:
+        if isinstance(part, str):
+            parts.append(part)
+        elif part.get("type") == "text":
+            parts.append(part.get("text", ""))
+        elif part.get("type") == "image_url":
+            parts.append("[image]")
+    return "\n".join(parts)
 
 @bot.hybrid_command(help="deletes all data in server")
 async def wipe(ctx):
@@ -872,6 +1127,8 @@ async def instruct(ctx, *, instruction: str = None):
     await ctx.send(res)
     return
 
+"""
+# old version of the ltm command
 @bot.hybrid_command(help="view and manage the Qup's long term memories")
 @app_commands.describe(query="leave blank for list, input index to delete, or string to append thing to ltm")
 async def ltm(ctx, *, query: str = ""):
@@ -908,6 +1165,142 @@ async def ltm(ctx, *, query: str = ""):
 
     await ctx.send(res[:2000])
     return
+"""
+
+PER_PAGE = 5
+PAGE_CHARS = 1800
+
+def build_pages(mems):
+    """Group memory indexes into pages that fit in one Discord message."""
+    pages, page, size = [], [], 0
+    for i, mem in enumerate(mems):
+        line = format_line(i, mem)
+        if page and (len(page) >= PER_PAGE or size + len(line) > PAGE_CHARS):
+            pages.append(page)
+            page, size = [], 0
+        page.append(i)
+        size += len(line)
+    if page:
+        pages.append(page)
+    return pages or [[]]
+
+
+def format_line(i, mem):
+    mem = mem.replace("\n", " ").replace("```", "`\u200b``")
+    if len(mem) > PAGE_CHARS - 20:
+        mem = mem[:PAGE_CHARS - 21] + "…"
+    return f"{i}. {mem}\n"
+
+
+class LTMView(discord.ui.View):
+    def __init__(self, db_id, author_id, can_edit):
+        super().__init__(timeout=180)
+        self.db_id = db_id
+        self.author_id = author_id
+        self.can_edit = can_edit
+        self.page = 0
+        self.message = None
+        self.content = self.render()
+
+    def render(self):
+        """Reload memories, rebuild the controls, return the message text."""
+        mems = load_db(self.db_id).get("ltm", [])
+        pages = build_pages(mems)
+        self.page = max(0, min(self.page, len(pages) - 1))
+        shown = pages[self.page]
+        self.shown = {i: mems[i] for i in shown}
+        self.clear_items()
+
+        for label, target in (("⏮", 0), ("◀", self.page - 1),
+                              ("▶", self.page + 1), ("⏭", len(pages) - 1)):
+            button = discord.ui.Button(
+                label=label, row=0,
+                disabled=not 0 <= target < len(pages) or target == self.page)
+            button.callback = self.go_to(target)
+            self.add_item(button)
+
+        if self.can_edit and shown:
+            select = discord.ui.Select(
+                placeholder="Delete a memory…", row=1,
+                options=[discord.SelectOption(
+                    label=f"{i}. {mems[i]}".replace("\n", " ")[:100],
+                    value=str(i)) for i in shown])
+            select.callback = self.delete
+            self.add_item(select)
+
+        body = "".join(format_line(i, mems[i]) for i in shown) or "(none)\n"
+        return (f"```\nList of Memories:\n{body}```"
+                f"Page {self.page + 1}/{len(pages)} · {len(mems)} total")
+
+    async def interaction_check(self, interaction):
+        if interaction.user.id == self.author_id:
+            return True
+        await interaction.response.send_message(
+            "Run /ltm to get your own list", ephemeral=True)
+        return False
+
+    def go_to(self, target):
+        async def callback(interaction):
+            self.page = target
+            await interaction.response.edit_message(content=self.render(), view=self)
+        return callback
+
+    async def delete(self, interaction):
+        index = int(interaction.data["values"][0])
+        db = load_db(self.db_id)
+        mems = db.get("ltm", [])
+        # the list may have changed since this page was drawn
+        if index >= len(mems) or mems[index] != self.shown.get(index):
+            await interaction.response.edit_message(content=self.render(), view=self)
+            await interaction.followup.send(
+                "The list changed, so nothing was deleted", ephemeral=True)
+            return
+        removed = mems.pop(index)
+        save_db(self.db_id, db)
+        await interaction.response.edit_message(content=self.render(), view=self)
+        await interaction.followup.send(
+            f"deleted memory `{removed[:1900]}`", ephemeral=True)
+
+    async def on_timeout(self):
+        if self.message:
+            try:
+                await self.message.edit(view=None)
+            except discord.HTTPException:
+                pass
+
+
+@bot.hybrid_command(help="view and manage the Qup's long term memories")
+@app_commands.describe(query="leave blank for list, input index to delete, or string to append thing to ltm")
+async def ltm(ctx, *, query: str = ""):
+    can_edit = (not ctx.guild
+                or ctx.author.guild_permissions.manage_channels
+                or ctx.author.guild_permissions.manage_guild
+                or str(ctx.author.id) in ownerIds)
+    if query and not can_edit:
+        return await ctx.send("You do not have permission to edit memories", ephemeral=True)
+
+    db_id = ctx.guild.id if ctx.guild else ctx.channel.id
+
+    if not query:
+        view = LTMView(db_id, ctx.author.id, can_edit)
+        view.message = await ctx.send(view.content, view=view)
+        return
+
+    db = load_db(db_id)
+    db.setdefault("ltm", [])
+    if query.isdecimal():
+        if int(query) >= len(db["ltm"]):
+            res = "invalid index"
+        else:
+            res = f"deleted memory `{db['ltm'].pop(int(query))}`"
+            save_db(db_id, db)
+    else:
+        db["ltm"].append(query)
+        save_db(db_id, db)
+        res = f"inserted memory: {query}"
+    await ctx.send(res[:2000])
+
+# ^^^ new version of LTM command I just Asked Claude to make it
 
 def relativetime(time: float):
     time = round(time)
@@ -935,14 +1328,14 @@ async def about(ctx):
         description=f"""**QuteTea AI** is a self-hostable Discord AI Chatbot.
         **[Github Repo](https://github.com/Maristocratic-Communications/QT-AI)**
 
-        This Qup's owner{s} {', '.join([f'**<@{ownerid}>**' for ownerid in ownerIds])}
+        {botName}'s owner{s} {', '.join([f'**<@{ownerid}>**' for ownerid in ownerIds])}
         In **{len(bot.guilds)}** servers
         Awake for **{relativetime(datetime.now().timestamp() - startup_time or 0).strip()}**
         This Qup's AI model is **`{Model}`{img}**"""
         ,
         color=discord.Color.pink()
     )
-    embed.set_footer(text="QuteTea AI v1.6 by @mari.avif")
+    embed.set_footer(text="QuteTea AI v1.7 by @mari.avif")
     await ctx.send(embed=embed)
     return
 
@@ -1006,7 +1399,7 @@ async def ask_cmd(ctx: discord.Interaction, prompt: str):
     db.setdefault("ltm", [])
     ltmcard = db["ltm"]
 
-    stmcard.append({"role": "user", "content": f'[{db.get("names", {}).get(str(ctx.user.id), None) or ctx.user.global_name or ctx.user.name}] {prompt}'})
+    stmcard.append({"role": "user", "content": f'[{get_name(ctx.user, db)}] {prompt}'})
 
     mem_resp, disc_resp = await get_bot_response(ltmcard, stmcard)
 
@@ -1110,7 +1503,7 @@ def nsfw_filter(inputted: str, noNSFW: bool = True):
     nsfw_keywords = nsfw_words.split(",")
 
     for keyword in nsfw_keywords:
-        if f" {keyword}" in inputted.lower() or inputted.startswith(keyword):
+        if f" {keyword}" in inputted.lower() or inputted.lower().startswith(keyword):
             return False
 
     return True
